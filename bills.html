@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Bill Reminders{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Bill Reminders</h1>
+    
+    <a href="{{ url_for('add_bill') }}" class="btn" style="margin-bottom: 1rem;">Add New Bill</a>
+    
+    {% if bills %}
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Amount</th>
+                <th>Due Date</th>
+                <th>Frequency</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for bill in bills %}
+            <tr {% if not bill['is_paid'] and bill['due_date'] < today %}style="background-color: #ffeeee;"{% endif %}>
+                <td>{{ bill['name'] }}</td>
+                <td>₹{{ "%.2f"|format(bill['amount']) }}</td>
+                <td>{{ bill['due_date'] }}</td>
+                <td>{{ bill['frequency'] }}</td>
+                <td>
+                    {% if bill['is_paid'] %}
+                        <span class="badge success">Paid</span>
+                    {% else %}
+                        <span class="badge warning">Pending</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if not bill['is_paid'] %}
+                    <form method="POST" action="{{ url_for('mark_bill_paid', bill_id=bill['id']) }}" style="display: inline;">
+                        <button type="submit" class="btn btn-success">Mark Paid</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No bills added yet. <a href="{{ url_for('add_bill') }}">Add your first bill</a>.</p>
+    {% endif %}
+</div>
+{% endblock %}

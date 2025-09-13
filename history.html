@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Transaction History</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <h1>Transaction History</h1>
+    <a href="{{ url_for('dashboard') }}">Back to Dashboard</a>
+    {% if history %}
+    <table>
+        <thead>
+            <tr>
+                <th>Transaction ID</th>
+                <th>Action</th>
+                <th>Amount</th>
+                <th>Category</th>
+                <th>Description</th>
+                <th>Date</th>
+                <th>Type</th>
+                <th>Timestamp</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for record in history %}
+            <tr>
+                <td>{{ record.transaction_id }}</td>
+                <td>{{ record.action }}</td>
+                <td>{{ record.amount }}</td>
+                <td>{{ record.category }}</td>
+                <td>{{ record.description }}</td>
+                <td>{{ record.date.strftime('%Y-%m-%d') }}</td>
+                <td>{{ record.type }}</td>
+                <td>{{ record.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No history records found.</p>
+    {% endif %}
+</body>
+</html>

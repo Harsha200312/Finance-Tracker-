@@ -1,0 +1,345 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container">
+    <h2 class="mb-4">Add Financial Entry by Voice</h2>
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h3 class="card-title"><i class="fas fa-microphone"></i> Voice-Activated Entry</h3>
+            <p class="card-text">Click the button below and speak your income or expense (e.g., "Spent 50 on groceries" or "Received 2000 salary")</p>
+            
+            <div class="d-flex gap-2 mb-3">
+                <button id="startRecording" class="btn btn-primary">
+                    <i class="fas fa-microphone"></i> Start Recording
+                </button>
+                <button id="stopRecording" class="btn btn-danger" disabled>
+                    <i class="fas fa-stop"></i> Stop Recording
+                </button>
+            </div>
+
+            <div id="status" class="alert alert-info mb-3" style="display: none;"></div>
+            <div id="errorDisplay" class="alert alert-danger mb-3" style="display: none;"></div>
+        </div>
+    </div>
+
+    <div id="result" class="card mb-4" style="display: none;">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0"><i class="fas fa-check-circle"></i> Confirm Entry</h5>
+        </div>
+        <div class="card-body">
+            <div class="mb-3">
+                <p id="recognizedText" class="text-muted font-italic"></p>
+            </div>
+
+            <form id="entryForm">
+                <div class="mb-3">
+                    <label for="amountInput" class="form-label">Amount</label>
+                    <div class="input-group">
+                        <span class="input-group-text">₹</span>
+                        <input type="number" step="0.01" class="form-control" id="amountInput" required>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="descriptionInput" class="form-label">Description</label>
+                    <input type="text" class="form-control" id="descriptionInput" required>
+                </div>
+
+                <div class="mb-3">
+                    <label for="categoryInput" class="form-label">Category</label>
+                    <select id="categoryInput" class="form-select" required>
+                        <option value="">Select a category</option>
+                        <option value="Food">Food</option>
+                        <option value="Transport">Transport</option>
+                        <option value="Bills">Bills</option>
+                        <option value="Shopping">Shopping</option>
+                        <option value="Entertainment">Entertainment</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label for="typeInput" class="form-label">Type</label>
+                    <select id="typeInput" class="form-select" required>
+                        <option value="expense">Expense</option>
+                        <option value="income">Income</option>
+                    </select>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="submit" id="confirmEntry" class="btn btn-success">
+                        <i class="fas fa-check"></i> Confirm Entry
+                    </button>
+                    <button type="button" id="cancelEntry" class="btn btn-outline-secondary">
+                        <i class="fas fa-times"></i> Cancel
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const startBtn = document.getElementById('startRecording');
+    const stopBtn = document.getElementById('stopRecording');
+    const entryForm = document.getElementById('entryForm');
+    const statusDiv = document.getElementById('status');
+    const errorDiv = document.getElementById('errorDisplay');
+    const resultDiv = document.getElementById('result');
+    
+    let mediaRecorder;
+    let audioChunks = [];
+    let audioStream;
+
+    // Check for browser support
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+        startBtn.disabled = true;
+        showStatus('Voice recording not supported in your browser', 'warning');
+        return;
+    }
+
+    // Voice recording handlers
+    startBtn.addEventListener('click', startRecording);
+    stopBtn.addEventListener('click', stopRecording);
+    entryForm.addEventListener('submit', confirmEntry);
+    document.getElementById('cancelEntry').addEventListener('click', resetForm);
+
+    async function startRecording() {
+        try {
+            // Reset previous state
+            resetForm();
+            audioChunks = [];
+            
+            // Update UI
+            startBtn.disabled = true;
+            stopBtn.disabled = false;
+            showStatus('Recording... Speak now', 'info');
+            
+            // Get microphone access
+            audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            mediaRecorder = new MediaRecorder(audioStream);
+
+            // Setup data handler
+            mediaRecorder.ondataavailable = event => {
+                audioChunks.push(event.data);
+            };
+
+            // Setup stop handler
+            mediaRecorder.onstop = processRecording;
+
+            // Start recording with 100ms time slices
+            mediaRecorder.start(100);
+            
+            // Auto-stop after 15 seconds
+            setTimeout(() => {
+                if (mediaRecorder?.state === 'recording') {
+                    stopRecording();
+                }
+            }, 15000);
+
+        } catch (error) {
+            console.error('Recording error:', error);
+            showStatus('Error accessing microphone: ' + error.message, 'danger');
+            resetRecordingState();
+        }
+    }
+
+    function stopRecording() {
+        if (mediaRecorder?.state === 'recording') {
+            mediaRecorder.stop();
+            showStatus('Processing your voice...', 'info');
+        }
+    }
+
+    async function processRecording() {
+        try {
+            // Convert audioChunks to WAV Blob using Web Audio API for proper WAV format
+            const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+            const arrayBuffer = await audioBlob.arrayBuffer();
+            const audioContext = new AudioContext();
+            const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+            
+            // Encode audioBuffer to WAV format
+            function encodeWAV(audioBuffer) {
+                const numChannels = audioBuffer.numberOfChannels;
+                const sampleRate = audioBuffer.sampleRate;
+                const format = 1; // PCM
+                const bitDepth = 16;
+                
+                let samples;
+                if (numChannels === 2) {
+                    const channelData0 = audioBuffer.getChannelData(0);
+                    const channelData1 = audioBuffer.getChannelData(1);
+                    samples = new Int16Array(channelData0.length * 2);
+                    for (let i = 0; i < channelData0.length; i++) {
+                        samples[i*2] = Math.max(-1, Math.min(1, channelData0[i])) * 0x7FFF;
+                        samples[i*2+1] = Math.max(-1, Math.min(1, channelData1[i])) * 0x7FFF;
+                    }
+                } else {
+                    const channelData = audioBuffer.getChannelData(0);
+                    samples = new Int16Array(channelData.length);
+                    for (let i = 0; i < channelData.length; i++) {
+                        samples[i] = Math.max(-1, Math.min(1, channelData[i])) * 0x7FFF;
+                    }
+                }
+                
+                const buffer = new ArrayBuffer(44 + samples.length * 2);
+                const view = new DataView(buffer);
+                
+                function writeString(view, offset, string) {
+                    for (let i = 0; i < string.length; i++) {
+                        view.setUint8(offset + i, string.charCodeAt(i));
+                    }
+                }
+                
+                let offset = 0;
+                writeString(view, offset, 'RIFF'); offset += 4;
+                view.setUint32(offset, 36 + samples.length * 2, true); offset += 4;
+                writeString(view, offset, 'WAVE'); offset += 4;
+                writeString(view, offset, 'fmt '); offset += 4;
+                view.setUint32(offset, 16, true); offset += 4;
+                view.setUint16(offset, format, true); offset += 2;
+                view.setUint16(offset, numChannels, true); offset += 2;
+                view.setUint32(offset, sampleRate, true); offset += 4;
+                view.setUint32(offset, sampleRate * numChannels * bitDepth / 8, true); offset += 4;
+                view.setUint16(offset, numChannels * bitDepth / 8, true); offset += 2;
+                view.setUint16(offset, bitDepth, true); offset += 2;
+                writeString(view, offset, 'data'); offset += 4;
+                view.setUint32(offset, samples.length * 2, true); offset += 4;
+                
+                for (let i = 0; i < samples.length; i++) {
+                    view.setInt16(44 + i * 2, samples[i], true);
+                }
+                
+                return new Blob([view], { type: 'audio/wav' });
+            }
+            
+            const wavBlob = encodeWAV(audioBuffer);
+            
+            const formData = new FormData();
+            formData.append('audio', wavBlob, 'recording.wav');
+            
+            const response = await fetch('/upload_voice', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await response.json();
+
+            if (!data.success) {
+                throw new Error(data.error || 'Voice recognition failed');
+            }
+
+            // Display results
+            displayEntryForm(data.data);
+            showStatus('Voice recognized successfully', 'success');
+
+        } catch (error) {
+            console.error('Processing error:', error);
+            showStatus('Error processing voice', 'danger');
+            showError(error.message);
+        } finally {
+            resetRecordingState();
+        }
+    }
+
+    function displayEntryForm(entryData) {
+        // Populate form fields
+        document.getElementById('amountInput').value = entryData.amount || '';
+        document.getElementById('descriptionInput').value = entryData.description || '';
+        document.getElementById('recognizedText').textContent = 
+            entryData.recognized_text ? `Recognized: "${entryData.recognized_text}"` : '';
+        
+        // Set category if it matches our options
+        const categorySelect = document.getElementById('categoryInput');
+        if (categorySelect.querySelector(`option[value="${entryData.category}"]`)) {
+            categorySelect.value = entryData.category;
+        }
+        
+        // Set type
+        document.getElementById('typeInput').value = 
+            entryData.type === 'income' ? 'income' : 'expense';
+        
+        // Show the form
+        resultDiv.style.display = 'block';
+    }
+
+    async function confirmEntry(event) {
+        event.preventDefault();
+        
+        try {
+            // Validate form
+            const amount = parseFloat(document.getElementById('amountInput').value);
+            const description = document.getElementById('descriptionInput').value.trim();
+            const category = document.getElementById('categoryInput').value;
+            const type = document.getElementById('typeInput').value;
+
+            if (!amount || isNaN(amount) || amount <= 0) {
+                throw new Error('Please enter a valid positive amount');
+            }
+            if (!description) {
+                throw new Error('Please enter a description');
+            }
+            if (!category) {
+                throw new Error('Please select a category');
+            }
+
+            showStatus('Saving your entry...', 'info');
+
+            // Send to server
+            const response = await fetch('/save_voice_expense', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    amount: amount,
+                    description: description,
+                    category: category,
+                    type: type
+                })
+            });
+
+            const data = await response.json();
+
+            if (!data.success) {
+                throw new Error(data.error || 'Failed to save entry');
+            }
+
+            showStatus('Entry saved successfully!', 'success');
+            setTimeout(resetForm, 2000);
+
+        } catch (error) {
+            console.error('Save error:', error);
+            showError(error.message);
+        }
+    }
+
+    function resetForm() {
+        entryForm.reset();
+        document.getElementById('recognizedText').textContent = '';
+        resultDiv.style.display = 'none';
+    }
+
+    function resetRecordingState() {
+        if (audioStream) {
+            audioStream.getTracks().forEach(track => track.stop());
+        }
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+    }
+
+    function showStatus(message, type) {
+        statusDiv.textContent = message;
+        statusDiv.className = `alert alert-${type}`;
+        statusDiv.style.display = 'block';
+        errorDiv.style.display = 'none';
+    }
+
+    function showError(message) {
+        errorDiv.textContent = message;
+        errorDiv.style.display = 'block';
+    }
+});
+</script>
+{% endblock %}
